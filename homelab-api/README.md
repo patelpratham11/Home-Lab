@@ -1,24 +1,26 @@
-# Homelab Weather Bot
+# Homelab API
 
-A small, private Telegram bot. The first version has no AI and supports:
+A private FastAPI service that exposes weather, server, Pi-hole, stock, and news information to the Kindle dashboard and Telegram bot.
 
-- `/weather` — current conditions, wind speed, precipitation, feels-like temperature, and the next hourly forecast.
-- `/help` — lists the available command.
+The API is not intended to be public. Protected endpoints require the `X-API-Token` header and the same token configured in every API client.
 
-Weather data comes from the free Open-Meteo API. No weather API key is needed.
+## Features
 
-## 1. Create the Telegram bot
+- Open-Meteo weather lookup for a configured location
+- CPU, memory, disk, temperature, uptime, and Wi-Fi server statistics
+- Pi-hole v6 authentication and DNS statistics
+- Yahoo Finance quotes and short price histories
+- Google News RSS headlines grouped by US, world, technology, and business
+- A combined overview endpoint for the dashboard
 
-1. In Telegram, open **@BotFather**.
-2. Send `/newbot` and follow the prompts.
-3. Copy the bot token. Treat it like a password.
-4. Start a private chat with your new bot and press **Start**.
+## Requirements
 
-You will also need your numeric Telegram user ID. You can obtain it from a trusted Telegram user-ID bot, or temporarily add a small `getUpdates` diagnostic during setup. Do not use your username; this project checks the numeric ID.
+- Python 3.10 or newer
+- Network access to Open-Meteo, Yahoo Finance, Google News RSS, and Pi-hole
+- A Pi-hole v6 instance
+- Linux server statistics can be collected with `psutil`; Wi-Fi details additionally use `iw`, `iwgetid`, and `/sys/class/net`
 
-## 2. Set up on your Mac
-
-From the project directory:
+Install dependencies from this directory:
 
 ```bash
 python3 -m venv .venv
@@ -27,37 +29,77 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Edit `.env` and set:
+## Configuration
 
-- `TELEGRAM_BOT_TOKEN`
-- `ALLOWED_TELEGRAM_USER_ID`
-- `WEATHER_LOCATION` (defaults to Wilmington, Delaware)
+Required configuration:
 
-Never commit `.env` to Git.
-
-Run the bot from the project root:
-
-```bash
-python -m src.bot
+```dotenv
+HOMELAB_API_TOKEN=<long-random-api-token>
+WEATHER_LOCATION=Downingtown, Pennsylvania
+PIHOLE_URL=http://10.0.0.74
+PIHOLE_PASSWORD=<Pi-hole application password>
 ```
 
-Then send `/weather` to your bot in Telegram.
+| Variable | Required | Default | Purpose |
+|---|---:|---|---|
+| `HOMELAB_API_TOKEN` | Yes | None | Bearer value sent in `X-API-Token` |
+| `WEATHER_LOCATION` | No | `Wilmington, Delaware` | Location passed to Open-Meteo geocoding |
+| `PIHOLE_URL` | No | `http://10.0.0.74` | Base URL of the Pi-hole v6 API |
+| `PIHOLE_PASSWORD` | Yes for Pi-hole | None | Password used for Pi-hole v6 authentication |
+| `PIHOLE_STATE_FILE` | No | `data/pihole_last_check.json` | Stores the journal-check timestamp |
 
-## 3. How the weather report works
+The state file is created automatically. `SERVER_CPU_THRESHOLD`, `SERVER_RAM_THRESHOLD`, `SERVER_DISK_THRESHOLD`, and `SERVER_TEMP_THRESHOLD` are not used by this API service.
 
-- Open-Meteo geocodes `WEATHER_LOCATION` to coordinates.
-- It requests current conditions plus hourly forecast values.
-- Units are Fahrenheit, mph, and inches.
-- “In about 1 hour” means the next hourly forecast point after the current time. Hourly forecast resolution is one hour, so this is an approximation, not a minute-by-minute prediction.
+Generate a token with:
 
-## 4. Deploy to the HP later
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+```
 
-Once it works on your Mac, push the project to a **private** Git repository. On the HP, clone it, create a separate `.env`, install the requirements in a virtual environment, and run it under systemd.
+Never commit `.env`.
 
-Keep the Mac and HP `.env` files separate. Do not copy API tokens into source files or Git.
+## Running
 
-## Security notes
+Development:
 
-- Only the Telegram numeric user ID in `ALLOWED_TELEGRAM_USER_ID` is allowed to use commands.
-- The bot uses Telegram long polling, so you do not need to open a port on your router.
-- This version has no shell-execution feature and no AI integration.
+```bash
+python -m uvicorn src.api.main:app --host 0.0.0.0 --port 8765
+```
+
+FastAPI documentation is available at `http://localhost:8765/docs`.
+
+The systemd unit uses this entry point and port:
+
+```bash
+sudo cp /srv/Home-Lab/systemd/homelab-api.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now homelab-api.service
+```
+
+The service expects the virtual environment and `.env` file under `/srv/Home-Lab/homelab-api`.
+
+## API
+
+`/api/health` is public. All other endpoints require `X-API-Token`.
+
+| Method | Endpoint | Response |
+|---|---|---|
+| `GET` | `/api/health` | Service status |
+| `GET` | `/api/weather` | Current weather, sunrise/sunset, and next-hour forecast |
+| `GET` | `/api/server` | CPU, memory, disk, temperature, uptime, and Wi-Fi |
+| `GET` | `/api/pihole` | Blocking status and DNS query totals |
+| `GET` | `/api/stocks` | S&P 500, NASDAQ, and Dow Jones quotes |
+| `GET` | `/api/stocks/{symbol}` | Quote and recent daily history for one symbol |
+| `GET` | `/api/news` | Latest headlines in four categories |
+| `GET` | `/api/overview` | Combined weather, server, and Pi-hole data |
+
+Example:
+
+```bash
+curl http://127.0.0.1:8765/api/health
+
+curl -H "X-API-Token: YOUR_TOKEN" \
+  http://127.0.0.1:8765/api/overview
+```
+
+Missing or invalid tokens return `500` or `401` respectively when the API token is unconfigured or does not match.

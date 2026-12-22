@@ -1,95 +1,103 @@
 # Kindle Dashboard
 
-A lightweight dashboard for an old Kindle running KOReader.
+A FastAPI application that displays current homelab information as an 800 x 600 PNG for an old Kindle or another browser-based e-reader.
+
+The dashboard fetches data from the [Homelab API](../homelab-api/README.md), renders it with Pillow, and serves the generated image without browser caching.
 
 ## Features
 
-- Open-Meteo weather
-- CPU, RAM, disk, temperature, and uptime monitoring
-- Pi-hole v6 statistics
-- Persistent Pomodoro timer
-- 800x600 landscape PNG rendering
-- FastAPI endpoints for remote timer control
+- Weather, feels-like temperature, wind, precipitation, sunrise, and sunset
+- Server CPU, memory, disk, temperature, uptime, and Wi-Fi status
+- Pi-hole blocking status and DNS query totals
+- S&P 500, NASDAQ, and Dow Jones quotes
+- Automatic 800 x 600 PNG generation
+- FastAPI health and image endpoints
+
+The current code does not expose a Pomodoro timer or timer-control API.
+
+## Requirements
+
+- Python 3.10 or newer
+- A running Homelab API
+- Network access from the dashboard host to the API
+- Pillow-compatible fonts
 
 ## Setup
 
-Create a virtual environment:
+```bash
+cd kindle-dashboard
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
 
-    python3 -m venv .venv
-    source .venv/bin/activate
+Configure the service:
 
-Install dependencies:
+```dotenv
+DASHBOARD_HOST=0.0.0.0
+DASHBOARD_PORT=8000
+DASHBOARD_API_TOKEN=<optional-dashboard-token>
 
-    pip install -r requirements.txt
+HOMELAB_API_URL=http://127.0.0.1:8765
+HOMELAB_API_TOKEN=<Homelab API token>
 
-Create configuration:
+IMAGE_REFRESH=900
+```
 
-    cp .env.example .env
+| Variable | Required | Default | Purpose |
+|---|---:|---|---|
+| `DASHBOARD_HOST` | No | `0.0.0.0` | FastAPI bind address |
+| `DASHBOARD_PORT` | No | `8000` | FastAPI port |
+| `DASHBOARD_API_TOKEN` | No | Empty | Reserved by the current code; no dashboard route currently requires it |
+| `HOMELAB_API_URL` | Yes | `http://10.0.0.74:8765` | Base URL of the Homelab API |
+| `HOMELAB_API_TOKEN` | Yes | Empty | Token sent to the Homelab API |
+| `IMAGE_REFRESH` | No | `900` | Delay in seconds after each full refresh/render cycle |
 
-Edit `.env` and configure:
-- DASHBOARD_API_TOKEN
-- WEATHER_LOCATION
-- PIHOLE_URL
-- PIHOLE_PASSWORD
+The font variables and output variable shown in older `.env.example` files are not read by the current Python configuration. Fonts are loaded from `fonts/`, with DejaVu fallbacks, and the image is written to `output/dashboard.png`.
+
+Never commit `.env`.
 
 ## Run
 
-    python -m app.main
+Development:
 
-The API will be available at:
+```bash
+python -m app.main
+```
 
-    http://localhost:8000
+The application exposes:
 
-The dashboard image will be available at:
-
-    http://localhost:8000/dashboard.png
-
-API documentation:
-
-    http://localhost:8000/docs
-
-## Pomodoro API
-
-All timer-changing requests require the X-API-Token header.
-
-Check status:
-
-    GET /api/pomodoro/status
-
-Start:
-
-    POST /api/pomodoro/start
-
-Pause:
-
-    POST /api/pomodoro/pause
-
-Reset:
-
-    POST /api/pomodoro/reset
-
-Switch between focus and break:
-
-    POST /api/pomodoro/switch
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/` | Application status |
+| `GET` | `/api/health` | Service and data-load status |
+| `GET` | `/dashboard.png` | Latest generated PNG |
+| `GET` | `/docs` | Interactive FastAPI documentation |
 
 Example:
 
-    curl -X POST http://localhost:8000/api/pomodoro/start \
-      -H "X-API-Token: YOUR_TOKEN"
+```bash
+curl http://127.0.0.1:8000/api/health
+curl -I http://127.0.0.1:8000/dashboard.png
+```
 
-## Data storage
+Open `http://DASHBOARD_HOST:8000/dashboard.png` on the Kindle browser.
 
-Pomodoro state is stored in:
+## Refresh behavior
 
-    data/pomodoro.json
+On startup, a background worker immediately requests weather, server, Pi-hole, and stock data, renders `output/dashboard.png`, and then waits `IMAGE_REFRESH` seconds before repeating.
 
-Generated dashboard image:
+Provider/API failures are logged and leave the last available in-memory values in place. The first successful or subsequent refresh does not need to restart the service.
 
-    output/dashboard.png
+## systemd
 
-## Refresh intervals
+The supplied unit runs the application on port 8000 and waits for the Homelab API service:
 
-Weather: 15 minutes
-Server stats: 5 minutes
-Pi-hole: 5 minutes
-Dashboard image: 60 seconds
+```bash
+sudo cp /srv/Home-Lab/systemd/kindle-dashboard.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now kindle-dashboard.service
+```
+
+The service expects `/srv/Home-Lab/kindle-dashboard/.env` and the virtual environment at `/srv/Home-Lab/kindle-dashboard/.venv`.
