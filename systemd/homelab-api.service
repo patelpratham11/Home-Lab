@@ -1,0 +1,16 @@
+[Unit]
+Description=Home Lab API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=serveradmin
+WorkingDirectory=/srv/Home-Lab/homelab-api
+EnvironmentFile=/srv/Home-Lab/homelab-api/.env
+ExecStart=/srv/Home-Lab/homelab-api/.venv/bin/python -m uvicorn src.api.main:app --host 0.0.0.0 --port 8765
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

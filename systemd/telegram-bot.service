@@ -1,0 +1,16 @@
+[Unit]
+Description=Home Lab Telegram Bot
+After=network-online.target homelab-api.service
+Wants=network-online.target homelab-api.service
+
+[Service]
+Type=simple
+User=serveradmin
+WorkingDirectory=/srv/Home-Lab/telegram-bot
+EnvironmentFile=/srv/Home-Lab/telegram-bot/.env
+ExecStart=/srv/Home-Lab/telegram-bot/.venv/bin/python -m src.bot
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

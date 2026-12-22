@@ -1,0 +1,9 @@
+{
+    "phase": "BREAK",
+    "running": false,
+    "remaining_seconds": 300,
+    "end_time": null,
+    "focus_minutes": 30,
+    "break_minutes": 5,
+    "sessions": 1
+}

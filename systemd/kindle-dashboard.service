@@ -1,0 +1,16 @@
+[Unit]
+Description=Kindle Dashboard
+After=network-online.target homelab-api.service
+Wants=network-online.target homelab-api.service
+
+[Service]
+Type=simple
+User=serveradmin
+WorkingDirectory=/srv/Home-Lab/kindle-dashboard
+EnvironmentFile=/srv/Home-Lab/kindle-dashboard/.env
+ExecStart=/srv/Home-Lab/kindle-dashboard/.venv/bin/python -m app.main
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
